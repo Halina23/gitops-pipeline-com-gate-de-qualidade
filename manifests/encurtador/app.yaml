@@ -23,10 +23,13 @@ spec:
         runAsGroup: 1000
       containers:
         - name: encurtador
-          image: ghcr.io/halina23/encurtador-links:sha-f0c46d56ec9abf2af617555e78c16a6007159e46
+          image: ghcr.io/halina23/encurtador-links:sha-f7b8278dc80389fc2d92dabc6b452d7b790247d0
           ports:
             - name: http
               containerPort: 8000
+            # Métricas numa porta separada: o Ingress publica só a "http".
+            - name: metrics
+              containerPort: 9000
           env:
             - name: DATABASE_URL
               valueFrom:
@@ -72,6 +75,11 @@ spec:
     - name: http
       port: 80
       targetPort: http
+    # Só para o Prometheus (ServiceMonitor). O Ingress aponta apenas para a "http",
+    # então as métricas não ficam acessíveis pela internet.
+    - name: metrics
+      port: 9000
+      targetPort: metrics
 ---
 # Rota pública: o Traefik (Ingress Controller do k3s) recebe na porta 80 da VM.
 apiVersion: networking.k8s.io/v1

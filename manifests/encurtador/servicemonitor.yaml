@@ -1,4 +1,4 @@
-# "Prometheus, colete o /metrics do encurtador a cada 30 s."
+# "Prometheus, colete o /metrics do encurtador (porta 9000) a cada 30 s."
 # Onda 3 (depois da aplicação) e SkipDryRunOnMissingResource: se o CRD de
 # ServiceMonitor ainda não existir (o kube-prometheus-stack instala), o Argo CD
 # tenta de novo depois (retry na Application) sem atrapalhar a aplicação.
@@ -15,6 +15,7 @@ spec:
     matchLabels:
       app: encurtador
   endpoints:
-    - port: http
+    # Porta própria das métricas (9000), fora do Ingress público.
+    - port: metrics
       path: /metrics
       interval: 30s
