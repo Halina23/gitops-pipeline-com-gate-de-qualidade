@@ -1,0 +1,81 @@
+# Ambiente VirtualBox e gate de IA (origem do projeto)
+
+O projeto começou como um pipeline **on-premises** numa VM do VirtualBox: OpenTofu →
+Ansible → k3s → OpenBao → Argo CD, com um **gate de qualidade de código por IA**
+(FastAPI + Gemini) auditando os diffs antes do deploy. Esse ambiente continua no
+repositório (`infra/opentofu/virtualbox`, `apps/ai-gate`, `manifests/ai-gate`) e
+o CI (`.github/workflows/quality-gate.yml`) ainda roda num runner self-hosted
+dentro dessa VM.
+
+A plataforma principal hoje é o ambiente efêmero na AWS, descrito no
+[README](../README.md). Este documento guarda o registro do ambiente VirtualBox.
+
+## Arquitetura original
+
+```
+Dev push → Git → CI (GitHub Actions) → Gate de IA (FastAPI + Gemini) → OPA/Conftest → Argo CD → k3s
+                                              ↑
+                                         OpenBao (segredos)
+```
+
+## Stack do ambiente VirtualBox
+
+| Camada | Ferramenta |
+|---|---|
+| Provisionamento | OpenTofu (VM via `null_resource` + `VBoxManage` direto) |
+| Configuração | Ansible (rodando do WSL2) |
+| Orquestração | k3s (single-node) |
+| Segredos | OpenBao (KV v2 + auth Kubernetes, Agent Injector) |
+| GitOps/CD | Argo CD, `Application` do ai-gate com sync automático |
+| Gate de IA | FastAPI + Gemini |
+| Política | OPA/Conftest (`policy/kubernetes.rego`) |
+| CI | GitHub Actions com runner self-hosted na própria VM |
+
+## Detalhes
+
+- **OpenTofu**: VM `gitops-k3s-node` criada a partir de Vagrant box (`bento/ubuntu-24.04`), rede dupla (hostonly `192.168.56.102` fixo + NAT para internet), 100% reproduzível via `tofu apply`.
+- **Ansible**: usuário `halina` com chave SSH própria, SSH endurecido (sem root, sem senha), configuração de rede codificada nos playbooks.
+- **k3s**: instalado e operacional, certificado TLS com SAN correto para acesso externo, `kubectl` funcional do WSL via `KUBECONFIG=~/.kube/config-gitops`.
+- **OpenBao**: instalado via Helm chart oficial (repo `openbao/openbao`) no namespace `openbao`, inicializado e destravado (unseal com 3 de 5 chaves). Secrets engine KV v2 habilitado em `secret/`, auth method Kubernetes configurado, policy de leitura `app-read` e role `ai-gate` (vinculado à service account `ai-gate`/namespace `ai-gate`) criados. Segredo real do Gemini gravado em `secret/ai-gate/gemini`. Vault Agent Injector do próprio chart cuida da injeção em `/vault/secrets/gemini-api-key`.
+- **Argo CD**: instalado via Helm chart oficial no namespace `argocd`, todos os pods rodando. `Application` `ai-gate` criada (`manifests/argocd/ai-gate-application.yaml`) com `syncPolicy.automated` (`prune: true`, `selfHeal: true`) — push em `manifests/ai-gate/` dispara deploy sozinho, e mudanças manuais no cluster são revertidas automaticamente.
+- **Gate de IA (ai-gate)**: imagem buildada localmente na própria VM do k3s e importada pro containerd via `k3s ctr -n k8s.io images import` (**atenção**: sem o `-n k8s.io` a imagem vai pro namespace errado do containerd e o kubelet não a enxerga — dá `ErrImageNeverPull`). Deployment com `imagePullPolicy: Never`, 1 réplica, rodando no namespace `ai-gate`. Chamada real ao Gemini com retry/backoff (`tenacity`) pra absorver erros 503 transitórios de sobrecarga da API. Versão atual: `0.1.2`.
+- **CI (GitHub Actions)**: workflow `.github/workflows/quality-gate.yml` roda em push/PR pra `master`, em um **runner self-hosted instalado na própria VM do k3s** (não há endpoint público pro ai-gate — sem isso, o runner hospedado na nuvem do GitHub não teria como chamá-lo). Dois jobs: `policy` (Conftest contra `manifests/*/*.yaml`) e `ai-audit` (calcula o diff de `apps/` e envia pro `/audit` real do ai-gate, reprovando o job se `passed: false`). O runner acessa o ai-gate direto pelo `ClusterIP` do Service — funciona sem port-forward porque, num cluster single-node, o próprio host já tem as regras de rede do `kube-proxy`. Runner registrado como serviço systemd (`~/actions-runner`, `sudo ./svc.sh status` pra checar).
+
+## Ambiente de desenvolvimento (VirtualBox)
+
+- Windows host + WSL2 (Ubuntu 24.04) como control node do Ansible + VirtualBox rodando a VM do cluster.
+- Repositório: `D:\Projetos\gitops-ai-pipeline` (Windows) / `/mnt/d/Projetos/gitops-ai-pipeline` (WSL).
+
+### Ligar/desligar a VM do cluster
+
+```powershell
+VBoxManage startvm gitops-k3s-node --type headless
+VBoxManage controlvm gitops-k3s-node poweroff
+```
+
+> Evite manter duas VMs ligadas ao mesmo tempo (`gitops-k3s-node` + outra VM de desenvolvimento) — já causou lentidão por disputa de recursos.
+
+### Segredos
+
+Credenciais geradas (unseal keys do OpenBao, root token, senha do Argo CD) ficam em um arquivo `.env` na raiz do projeto, **fora do controle de versão** (`.gitignore`). Nunca commitar esse arquivo.
+
+## Problemas conhecidos deste ambiente
+
+Infraestrutura real tem incidentes. Esses são os problemas reais encontrados operando esse ambiente, com a causa raiz de cada um (quando identificada) — mantidos aqui como documentação, não escondidos.
+
+- Hostname do node aparece como `vagrant`/`halina-virtualbox` em vez de algo mais descritivo (cosmético, não bloqueante).
+- ~~Relógio interno da VM dessincronizado~~ — checado em 2026-09-09: `systemd-timesyncd` está ativo, habilitado no boot e o relógio sincronizado (`System clock synchronized: yes`). O problema observado na primeira sessão parece ter sido transitório (RTC desatualizado logo após ligar a VM, antes do primeiro sync via NTP).
+- ~~Senha inicial do admin do Argo CD~~ — trocada em 2026-09-09: nova senha (bcrypt hash aplicado em `argocd-secret`), login verificado, e o secret `argocd-initial-admin-secret` apagado, como recomendado pela documentação oficial. Nova senha em `ARGOCD_ADMIN_PASSWORD` no `.env` local.
+- ~~`argocd-applicationset-controller` em `CrashLoopBackOff`~~ — corrigido: faltava o CRD `applicationsets.argoproj.io` no cluster (só `applications` e `appprojects` existiam). Reaplicado a partir do manifest oficial da versão instalada (`v3.4.4`).
+- O namespace `openbao` já sumiu do cluster uma vez sem explicação registrada (o cluster em si não foi recriado — nó com 52+ dias de uptime acumulado). OpenBao foi reinstalado do zero em 2026-08-26; novas chaves de unseal e root token foram geradas e estão no `.env` local.
+- Helm e o CLI do Argo CD não vêm instalados na VM do k3s por padrão — foram baixados como binários avulsos em `~/.local/bin` (sem `apt`/root) durante a configuração do ai-gate.
+- **OpenBao sela de novo toda vez que a VM é reiniciada** (comportamento normal do Shamir seal, não é bug). Quando isso acontecer: destravar com 3 das chaves no `.env` (`bao operator unseal`) e depois recriar o pod do `ai-gate` (`kubectl delete pod -n ai-gate -l app=ai-gate`) em vez de esperar o backoff do `vault-agent-init` expirar.
+- **CoreDNS não relê `/etc/resolv.conf` em execução** — se a rede da VM mudar (ex.: troca de rede NAT do VirtualBox), o CoreDNS pode continuar apontando para um DNS upstream antigo e todo tráfego de saída dos pods (incluindo chamadas ao Gemini) passa a falhar com erro de resolução de nome. Sintoma: `httpx.ConnectError: Temporary failure in name resolution` nos logs do ai-gate. Fix: `kubectl delete pod -n kube-system -l k8s-app=kube-dns`.
+- **Nomes de modelo do Gemini mudam com frequência** — `gemini-2.0-flash` foi descontinuado e teve que ser trocado por `gemini-3.6-flash` em `apps/ai-gate/app/config.py`. Se `/audit` retornar 500, checar os logs do pod por um `ClientError 404` antes de suspeitar de outra coisa.
+- **A própria API do Gemini falha de forma transitória sob alta demanda** (`503 UNAVAILABLE`) — já aconteceu num run real do CI. Mitigado com retry/backoff em `gemini_client.py` (3 tentativas), mas se voltar a acontecer com mais frequência, considerar aumentar o número de tentativas.
+- **O CI depende de um único runner self-hosted** rodando na própria VM do k3s (`~/actions-runner`, serviço systemd `actions.runner.Halina23-*`). Se a VM estiver desligada, nenhum push/PR consegue rodar o Quality Gate — os jobs ficam na fila do GitHub até o runner voltar a ficar online. É uma limitação aceita pelo desenho atual (ai-gate não tem endpoint público), não um bug.
+- **O gate de IA pode reprovar mudanças corretas por causa da data de corte do conhecimento do modelo** — ex.: já reprovou uma correção real do próprio `GEMINI_MODEL` alegando que o novo model id "não existe", quando na verdade ele já tinha sido validado ao vivo. Uma reprovação do CI não deve ser tratada como automaticamente correta sem checar o motivo.
+- **O auth Kubernetes do OpenBao também pode falhar com `403 permission denied`** (diferente do "Vault is sealed") se o `token_reviewer_jwt` tiver sido configurado com um valor estático capturado uma única vez (`@/var/run/secrets/.../token`) — esse token expira. Corrigido em 2026-09-09 reconfigurando `auth/kubernetes/config` **sem** o campo `token_reviewer_jwt`, deixando o OpenBao usar o token do próprio pod em tempo real a cada checagem. Não deve mais expirar.
+- **A VM pode ficar sob `disk-pressure`**, o que taineta o node e trava novos pods em `Pending`/`ErrImageNeverPull` (o scheduler recusa agendar, e o `kubelet`/`crictl` pode até coletar imagens locais "não usadas" nesse meio tempo, exigindo reimportar). Sinais: `kubectl describe node` mostra taint `node.kubernetes.io/disk-pressure`. Principais consumidores de disco nessa VM: `/var/lib/snapd/snaps` (revisões antigas desabilitadas), kernels antigos não usados, cache do apt, imagens/volumes Docker órfãos. Ver limpeza feita em 2026-09-09.
+- **Ao limpar pods travados (`Unknown`/`Completed`) via `kubectl delete pod --field-selector=...`, nunca combine dois `--field-selector` na mesma chamada** — kubectl usa só o último, não faz AND entre eles. Já causou a remoção acidental de pods saudáveis em `argocd`/`openbao`. Forma segura: listar `.status.phase` via `-o json` e filtrar no client (Python/jq) antes de deletar.
+- **`docker image prune -a` não sabe que o k3s/containerd usa imagens locais importadas manualmente** — se uma imagem (ex.: `ai-gate:0.1.2`) não estiver associada a nenhum container do próprio Docker, ele a remove do cache local mesmo que esteja rodando no cluster via `k3s ctr` import. O pod já rodando não é afetado, mas reimportar de novo exige rebuildar a imagem em vez de só reimportar.
