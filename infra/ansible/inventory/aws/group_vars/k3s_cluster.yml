@@ -21,3 +21,9 @@ configure_static_network: false
 
 # Onde salvar o kubeconfig na máquina local
 kubeconfig_dest: ~/.kube/config-aws
+
+# HTTPS: o playbook 03-argocd pede um certificado do Let's Encrypt para o nome
+# <ip-com-traços>.sslip.io (o sslip.io responde esse nome com o próprio IP).
+tls_habilitado: true
+# letsencrypt-staging (teste, sem limites) ou letsencrypt-producao (válido nos navegadores)
+tls_emissor: letsencrypt-staging

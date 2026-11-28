@@ -145,3 +145,43 @@
         stdin: "{{ lookup('ansible.builtin.file', files_dir + '/root-application-aws.yaml') }}"
       register: root_app
       changed_when: "'created' in root_app.stdout or 'configured' in root_app.stdout"
+
+    # --- HTTPS (só onde há IP público: tls_habilitado no inventário) ---
+    # O nome sslip.io depende do IP da VM, que muda a cada ambiente, por isso o
+    # pedido de certificado é criado aqui e não fica no Git. O resto (cert-manager,
+    # emissores, TLS no Ingress, redirecionamento) vem do Git pelo Argo CD.
+    - name: Esperar o cert-manager instalar o CRD de Certificate
+      ansible.builtin.command: "{{ kubectl }} wait --for=condition=Established crd/certificates.cert-manager.io --timeout=10s"
+      register: crd_cert
+      until: crd_cert.rc == 0
+      retries: 60
+      delay: 10
+      changed_when: false
+      when: tls_habilitado | default(false)
+
+    - name: Pedir o certificado HTTPS do encurtador ({{ tls_emissor | default('-') }})
+      vars:
+        nome_tls: "{{ ansible_host | replace('.', '-') }}.sslip.io"
+      ansible.builtin.command:
+        cmd: "{{ kubectl }} apply -f -"
+        stdin: |
+          apiVersion: cert-manager.io/v1
+          kind: Certificate
+          metadata:
+            name: encurtador
+            namespace: encurtador
+          spec:
+            secretName: encurtador-tls
+            dnsNames:
+              - {{ nome_tls }}
+            issuerRef:
+              kind: ClusterIssuer
+              name: {{ tls_emissor }}
+      register: certificado
+      # O webhook do cert-manager (que valida o pedido) pode demorar um pouco mais
+      # que o CRD para ficar pronto: tenta de novo em vez de falhar.
+      until: certificado.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: "'created' in certificado.stdout or 'configured' in certificado.stdout"
+      when: tls_habilitado | default(false)
