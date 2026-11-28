@@ -1,6 +1,6 @@
 # Atalhos da plataforma. Rode "make" para ver a lista.
 .DEFAULT_GOAL := help
-.PHONY: help aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
+.PHONY: help aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
 
 export AWS_PROFILE ?= lab
 
@@ -78,6 +78,9 @@ aws-nodes: ## Mostra os nós e os pods do cluster
 aws-grafana: ## Abre o Grafana em http://localhost:3000 (Ctrl+C encerra)
 	@echo "Usuário: admin | Senha: $$(KUBECONFIG=$(KUBECONFIG_AWS) kubectl -n observabilidade get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d)"
 	KUBECONFIG=$(KUBECONFIG_AWS) kubectl -n observabilidade port-forward svc/monitoramento-grafana 3000:80
+
+aws-prometheus: ## Abre o Prometheus em http://localhost:9090 (sem login; Ctrl+C encerra)
+	KUBECONFIG=$(KUBECONFIG_AWS) kubectl -n observabilidade port-forward svc/monitoramento-prometheus 9090:9090
 
 aws-status: ## Mostra o que existe na AWS agora (o que está custando)
 	@# Falha com mensagem clara se não conseguir consultar (ex.: login expirado),

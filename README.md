@@ -79,6 +79,7 @@ aws login --profile lab --remote   # se a sessão expirou
 make aws-all                        # VM + bootstrap + k3s + Argo CD (pede "yes" no apply)
 make aws-url                        # endereço público do encurtador
 make aws-grafana                    # Grafana em http://localhost:3000
+make aws-prometheus                 # Prometheus em http://localhost:9090
 make aws-down                       # destrói tudo ao final
 ```
 
