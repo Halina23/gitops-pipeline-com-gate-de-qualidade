@@ -13,6 +13,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   backoffLimit: 4
+  # Limite de tempo do Job inteiro (incluindo a espera pelo banco). Sem ele, um
+  # Job travado (como no incidente 001) fica parado para sempre e segura o sync
+  # do Argo CD. Com ele, o Job falha em 10 minutos e o erro aparece.
+  activeDeadlineSeconds: 600
   template:
     spec:
       restartPolicy: OnFailure
@@ -32,7 +36,9 @@ spec:
             limits: { cpu: 100m, memory: 64Mi }
       containers:
         - name: migrate
-          image: ghcr.io/halina23/encurtador-links:sha-c75fbd21ee5762b4458940e5f4b5f705d24ddb8e
+          # ATENÇÃO: precisa ser a MESMA imagem do Deployment (app.yaml). Senão as
+          # migrations novas do código não rodam antes da aplicação subir.
+          image: ghcr.io/halina23/encurtador-links:sha-f7b8278dc80389fc2d92dabc6b452d7b790247d0
           command: ["alembic", "upgrade", "head"]
           env:
             - name: DATABASE_URL
