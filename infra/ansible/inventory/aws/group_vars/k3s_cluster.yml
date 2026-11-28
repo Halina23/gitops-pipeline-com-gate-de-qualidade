@@ -27,3 +27,8 @@ kubeconfig_dest: ~/.kube/config-aws
 tls_habilitado: true
 # letsencrypt-staging (teste, sem limites) ou letsencrypt-producao (válido nos navegadores)
 tls_emissor: letsencrypt-producao
+
+# Segredos no OpenBao (playbook 03-argocd): o Ansible inicializa, destrava e grava
+# as senhas no cofre; o External Secrets Operator cria os Secrets dos apps.
+# A chave de destravamento e o token ficam em ~/.config/gitops-lab/openbao-aws.json.
+openbao_habilitado: true

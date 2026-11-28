@@ -60,84 +60,90 @@
       register: ns
       changed_when: "'created' in ns.stdout"
 
-    - name: Verificar se o Secret do banco já existe
-      ansible.builtin.command: "{{ kubectl }} -n encurtador get secret encurtador-db"
-      register: db_secret
-      failed_when: false
-      changed_when: false
+    # Sem OpenBao (ex.: ambiente VirtualBox): o Ansible cria os Secrets direto.
+    # Com OpenBao, as mesmas senhas vão para o cofre e o External Secrets Operator
+    # cria os Secrets (ver as tarefas do OpenBao no fim do playbook).
+    - name: Criar os Secrets direto no Kubernetes (ambiente sem OpenBao)
+      when: not (openbao_habilitado | default(false))
+      block:
+        - name: Verificar se o Secret do banco já existe
+          ansible.builtin.command: "{{ kubectl }} -n encurtador get secret encurtador-db"
+          register: db_secret
+          failed_when: false
+          changed_when: false
 
-    # set_fact calcula a senha UMA vez. Uma variável comum seria recalculada a cada
-    # uso (avaliação preguiçosa) e geraria senhas diferentes no mesmo Secret.
-    - name: Gerar a senha do banco
-      when: db_secret.rc != 0
-      no_log: true
-      ansible.builtin.set_fact:
-        db_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+        # set_fact calcula a senha UMA vez. Uma variável comum seria recalculada a cada
+        # uso (avaliação preguiçosa) e geraria senhas diferentes no mesmo Secret.
+        - name: Gerar a senha do banco
+          when: db_secret.rc != 0
+          no_log: true
+          ansible.builtin.set_fact:
+            db_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
 
-    # Só cria se não existir: gerar outra senha depois que o banco foi
-    # inicializado deixaria a aplicação sem acesso.
-    - name: Criar o Secret do banco com senha aleatória (não vai para o Git)
-      when: db_secret.rc != 0
-      no_log: true
-      ansible.builtin.command:
-        cmd: "{{ kubectl }} apply -f -"
-        stdin: |
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: encurtador-db
-            namespace: encurtador
-          type: Opaque
-          stringData:
-            POSTGRES_USER: encurtador
-            POSTGRES_DB: encurtador
-            POSTGRES_PASSWORD: "{{ db_password }}"
-            DATABASE_URL: "postgresql+psycopg://encurtador:{{ db_password }}@encurtador-db:5432/encurtador"
+        # Só cria se não existir: gerar outra senha depois que o banco foi
+        # inicializado deixaria a aplicação sem acesso.
+        - name: Criar o Secret do banco com senha aleatória (não vai para o Git)
+          when: db_secret.rc != 0
+          no_log: true
+          ansible.builtin.command:
+            cmd: "{{ kubectl }} apply -f -"
+            stdin: |
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: encurtador-db
+                namespace: encurtador
+              type: Opaque
+              stringData:
+                POSTGRES_USER: encurtador
+                POSTGRES_DB: encurtador
+                POSTGRES_PASSWORD: "{{ db_password }}"
+                DATABASE_URL: "postgresql+psycopg://encurtador:{{ db_password }}@encurtador-db:5432/encurtador"
 
-    - name: Verificar se o Secret do admin do Grafana já existe
-      ansible.builtin.command: "{{ kubectl }} -n observabilidade get secret grafana-admin"
-      register: grafana_secret
-      failed_when: false
-      changed_when: false
+        - name: Verificar se o Secret do admin do Grafana já existe
+          ansible.builtin.command: "{{ kubectl }} -n observabilidade get secret grafana-admin"
+          register: grafana_secret
+          failed_when: false
+          changed_when: false
 
-    # O chart do Grafana gera uma senha aleatória a cada renderização, o que deixaria
-    # o Argo CD sempre OutOfSync. Por isso a senha vem deste Secret (existingSecret).
-    - name: Criar o Secret do admin do Grafana com senha aleatória (não vai para o Git)
-      when: grafana_secret.rc != 0
-      no_log: true
-      ansible.builtin.command:
-        cmd: "{{ kubectl }} apply -f -"
-        stdin: |
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: grafana-admin
-            namespace: observabilidade
-          type: Opaque
-          stringData:
-            admin-user: admin
-            admin-password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"
+        # O chart do Grafana gera uma senha aleatória a cada renderização, o que deixaria
+        # o Argo CD sempre OutOfSync. Por isso a senha vem deste Secret (existingSecret).
+        - name: Criar o Secret do admin do Grafana com senha aleatória (não vai para o Git)
+          when: grafana_secret.rc != 0
+          no_log: true
+          ansible.builtin.command:
+            cmd: "{{ kubectl }} apply -f -"
+            stdin: |
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: grafana-admin
+                namespace: observabilidade
+              type: Opaque
+              stringData:
+                admin-user: admin
+                admin-password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"
 
-    # Sempre aplica: se o template ou os arquivos locais mudarem, o Secret é atualizado
-    # e o Prometheus Operator recarrega a configuração do Alertmanager.
-    - name: Criar ou atualizar a configuração do Alertmanager (e-mail, fora do Git)
-      no_log: true
-      vars:
-        smtp_senha: "{{ lookup('ansible.builtin.file', config_local + '/gmail-app-password') }}"
-      ansible.builtin.command:
-        cmd: "{{ kubectl }} apply -f -"
-        stdin: |
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: alertmanager-monitoramento-alertmanager
-            namespace: observabilidade
-          type: Opaque
-          stringData:
-            alertmanager.yaml: |
-              {{ lookup('ansible.builtin.template', templates_dir + '/alertmanager.yaml.j2') | indent(6) }}
-      register: am_config
-      changed_when: "'created' in am_config.stdout or 'configured' in am_config.stdout"
+        # Sempre aplica: se o template ou os arquivos locais mudarem, o Secret é atualizado
+        # e o Prometheus Operator recarrega a configuração do Alertmanager.
+        - name: Criar ou atualizar a configuração do Alertmanager (e-mail, fora do Git)
+          no_log: true
+          vars:
+            smtp_senha: "{{ lookup('ansible.builtin.file', config_local + '/gmail-app-password') }}"
+          ansible.builtin.command:
+            cmd: "{{ kubectl }} apply -f -"
+            stdin: |
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: alertmanager-monitoramento-alertmanager
+                namespace: observabilidade
+              type: Opaque
+              stringData:
+                alertmanager.yaml: |
+                  {{ lookup('ansible.builtin.template', templates_dir + '/alertmanager.yaml.j2') | indent(6) }}
+          register: am_config
+          changed_when: "'created' in am_config.stdout or 'configured' in am_config.stdout"
 
     - name: Aplicar a Application raiz (app-of-apps)
       ansible.builtin.command:
@@ -145,6 +151,140 @@
         stdin: "{{ lookup('ansible.builtin.file', files_dir + '/root-application-aws.yaml') }}"
       register: root_app
       changed_when: "'created' in root_app.stdout or 'configured' in root_app.stdout"
+
+    # --- OpenBao (cofre de segredos): openbao_habilitado no inventário ---
+    # O Argo CD instala o OpenBao (selado e não inicializado). Aqui ele é
+    # inicializado, destravado e configurado, e recebe as senhas. O External
+    # Secrets Operator lê do cofre e cria os Secrets que os apps usam.
+    #
+    # Segurança dos comandos: a chave e o token vão pela entrada padrão (stdin),
+    # nunca na linha de comando (que fica visível no "ps" da VM). no_log esconde
+    # os valores na saída do Ansible.
+    - name: OpenBao
+      when: openbao_habilitado | default(false)
+      vars:
+        bao_cmd: ["/usr/local/bin/k3s", "kubectl", "-n", "openbao", "exec", "-i", "openbao-0", "--", "sh", "-c"]
+        # Arquivo local com a chave de destravamento e o token inicial (fora do Git).
+        bao_arquivo: "{{ config_local }}/openbao-aws.json"
+        # Prefixo dos scripts: lê o token da 1ª linha da entrada padrão.
+        com_token: "read -r BAO_TOKEN; export BAO_TOKEN; "
+      block:
+        - name: Esperar o container do OpenBao iniciar (fica "não pronto" até ser destravado)
+          ansible.builtin.command: "{{ kubectl }} -n openbao get pod openbao-0 -o jsonpath={.status.containerStatuses[0].started}"
+          register: bao_pod
+          until: bao_pod.stdout == "true"
+          retries: 60
+          delay: 10
+          changed_when: false
+
+        - name: Ler o estado do OpenBao
+          ansible.builtin.command:
+            argv: "{{ bao_cmd + ['bao status -format=json'] }}"
+          register: bao_status
+          # Código 2 = selado (é o esperado antes de destravar).
+          failed_when: bao_status.rc not in [0, 2]
+          changed_when: false
+
+        - name: Interpretar o estado
+          ansible.builtin.set_fact:
+            bao_estado: "{{ bao_status.stdout | from_json }}"
+
+        - name: Inicializar o OpenBao (1 chave; laboratório efêmero)
+          when: not bao_estado.initialized
+          no_log: true
+          ansible.builtin.command:
+            argv: "{{ bao_cmd + ['bao operator init -key-shares=1 -key-threshold=1 -format=json'] }}"
+          register: bao_init
+
+        - name: Guardar a chave e o token na máquina local (permissão 600, fora do Git)
+          when: not bao_estado.initialized
+          no_log: true
+          delegate_to: localhost
+          become: false
+          ansible.builtin.copy:
+            content: "{{ bao_init.stdout }}"
+            dest: "{{ bao_arquivo }}"
+            mode: "0600"
+
+        - name: Ler a chave e o token locais
+          no_log: true
+          ansible.builtin.set_fact:
+            bao_cred: "{{ lookup('ansible.builtin.file', bao_arquivo) | from_json }}"
+
+        - name: Destravar o OpenBao
+          when: bao_estado.sealed
+          no_log: true
+          ansible.builtin.command:
+            argv: "{{ bao_cmd + ['read -r k; bao operator unseal \"$k\" >/dev/null'] }}"
+            stdin: "{{ bao_cred.unseal_keys_b64[0] }}"
+
+        # Tudo idempotente: pode rodar de novo sem mudar nada.
+        - name: Configurar o KV, a autenticação Kubernetes, as políticas e os papéis
+          no_log: true
+          ansible.builtin.command:
+            argv: "{{ bao_cmd + [com_token + item.script] }}"
+            stdin: "{{ bao_cred.root_token }}\n{{ item.entrada | default('') }}"
+          loop:
+            - script: "bao secrets list | grep -q '^secret/' || bao secrets enable -path=secret kv-v2"
+            - script: "bao auth list | grep -q '^kubernetes/' || bao auth enable kubernetes"
+            # O OpenBao confere os tokens das ServiceAccounts na API do Kubernetes.
+            - script: "bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc"
+            # Cada namespace lê só o próprio caminho.
+            - script: "bao policy write encurtador -"
+              entrada: 'path "secret/data/encurtador/*" { capabilities = ["read"] }'
+            - script: "bao policy write observabilidade -"
+              entrada: 'path "secret/data/observabilidade/*" { capabilities = ["read"] }'
+            - script: >-
+                bao write auth/kubernetes/role/encurtador
+                bound_service_account_names=leitor-segredos
+                bound_service_account_namespaces=encurtador
+                policies=encurtador ttl=1h
+            - script: >-
+                bao write auth/kubernetes/role/observabilidade
+                bound_service_account_names=leitor-segredos
+                bound_service_account_namespaces=observabilidade
+                policies=observabilidade ttl=1h
+          changed_when: false
+
+        # set_fact: calcula as senhas UMA vez (uma variável comum seria recalculada
+        # a cada uso e geraria senhas diferentes).
+        - name: Gerar senhas candidatas (só são usadas se ainda não existirem no cofre)
+          no_log: true
+          ansible.builtin.set_fact:
+            db_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+            grafana_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"
+
+        # Só grava se não existir: trocar a senha do banco depois que ele foi
+        # inicializado deixaria a aplicação sem acesso.
+        - name: Gravar as senhas no cofre (se ainda não existirem)
+          no_log: true
+          ansible.builtin.command:
+            argv: "{{ bao_cmd + [com_token + 'bao kv get -mount=secret ' + item.caminho + ' >/dev/null 2>&1 && echo JA_EXISTE || bao kv put -mount=secret ' + item.caminho + ' -'] }}"
+            stdin: "{{ bao_cred.root_token }}\n{{ item.dados | to_json }}"
+          loop:
+            - caminho: encurtador/db
+              dados:
+                POSTGRES_USER: encurtador
+                POSTGRES_DB: encurtador
+                POSTGRES_PASSWORD: "{{ db_password }}"
+                DATABASE_URL: "postgresql+psycopg://encurtador:{{ db_password }}@encurtador-db:5432/encurtador"
+            - caminho: observabilidade/grafana
+              dados:
+                admin-user: admin
+                admin-password: "{{ grafana_password }}"
+          register: bao_senhas
+          changed_when: "'JA_EXISTE' not in bao_senhas.stdout"
+
+        # Sempre grava: se o template ou os arquivos locais mudarem, o cofre é
+        # atualizado e o ESO leva a mudança ao Alertmanager.
+        - name: Gravar a configuração do Alertmanager no cofre (e-mail e senha de app do Gmail)
+          no_log: true
+          vars:
+            smtp_senha: "{{ lookup('ansible.builtin.file', config_local + '/gmail-app-password') }}"
+          ansible.builtin.command:
+            argv: "{{ bao_cmd + [com_token + 'bao kv put -mount=secret observabilidade/alertmanager -'] }}"
+            stdin: "{{ bao_cred.root_token }}\n{{ {'alertmanager.yaml': lookup('ansible.builtin.template', templates_dir + '/alertmanager.yaml.j2')} | to_json }}"
+          changed_when: false
 
     # --- HTTPS (só onde há IP público: tls_habilitado no inventário) ---
     # O nome sslip.io depende do IP da VM, que muda a cada ambiente, por isso o
