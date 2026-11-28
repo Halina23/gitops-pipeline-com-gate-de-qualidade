@@ -1,0 +1,67 @@
+# Segredos da observabilidade (Grafana e Alertmanager), vindos do OpenBao pelo
+# External Secrets Operator. Só os pedidos ficam no Git.
+#
+# Papel "observabilidade" no OpenBao: lê apenas secret/observabilidade/*.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: leitor-segredos
+  namespace: observabilidade
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+  namespace: observabilidade
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  provider:
+    vault:
+      server: http://openbao.openbao.svc:8200
+      path: secret
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: observabilidade
+          serviceAccountRef:
+            name: leitor-segredos
+---
+# Admin do Grafana (o chart usa existingSecret: grafana-admin).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-admin
+  namespace: observabilidade
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: SecretStore
+    name: openbao
+  target:
+    name: grafana-admin
+  dataFrom:
+    - extract:
+        key: observabilidade/grafana
+---
+# Configuração do Alertmanager, com a senha de app do Gmail (useExistingSecret).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: alertmanager-monitoramento-alertmanager
+  namespace: observabilidade
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: SecretStore
+    name: openbao
+  target:
+    name: alertmanager-monitoramento-alertmanager
+  dataFrom:
+    - extract:
+        key: observabilidade/alertmanager

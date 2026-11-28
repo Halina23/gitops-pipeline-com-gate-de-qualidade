@@ -120,9 +120,17 @@ Arquivos locais exigidos pelo playbook `03-argocd.yml`, **fora do Git**, em
 | `alertas.yml` | `email_remetente:` e `email_destinatario:` dos alertas |
 | `gmail-app-password` | Senha de app do Gmail (16 letras), usada pelo Alertmanager para enviar os e-mails |
 | `admin-cidrs.txt` (opcional) | Faixas de IP extras liberadas para SSH e para a API do Kubernetes, uma por linha. Útil quando a operadora alterna o IP. Sem ele, só o IP atual é liberado. |
+| `openbao-aws.json` (gerado) | Chave de destravamento e token inicial do OpenBao, criados pelo playbook a cada ambiente (sobrescrito na próxima subida) |
 
-Os demais segredos (senha do banco, admin do Grafana) são gerados aleatoriamente
-pelo Ansible a cada ambiente e também não vão para o Git.
+**Segredos no OpenBao:** as senhas do banco e do admin do Grafana são geradas
+aleatoriamente pelo Ansible a cada ambiente e gravadas no **OpenBao** (cofre de
+segredos), junto com a configuração do Alertmanager (que leva a senha de app do
+Gmail). O **External Secrets Operator** lê o cofre e cria os Secrets do
+Kubernetes que os apps já usam; no Git ficam só os pedidos
+([`manifests/segredos/`](manifests/segredos/)), sem nenhum valor. Cada namespace
+tem a própria identidade e só lê o próprio caminho no cofre. O OpenBao sobe
+selado; o playbook o inicializa e destrava. Se o pod dele reiniciar no meio da
+sessão, rode `make aws-unseal`.
 
 ## Estrutura do repositório
 
@@ -143,6 +151,8 @@ manifests/
   encurtador/   # encurtador de links: app, Postgres, migrations, dashboard, alertas (Kustomize)
   observabilidade/ # values dos charts: kube-prometheus-stack, Loki, Alloy
   tempo/        # Tempo (traces), com manifestos próprios
+  cert-manager/ # emissores do Let's Encrypt (staging e produção)
+  segredos/     # pedidos de segredo ao OpenBao (External Secrets), sem valores
 policy/
   kubernetes.rego  # politicas Conftest/OPA que validam os manifests Kubernetes
 .github/

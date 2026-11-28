@@ -1,6 +1,6 @@
 # Atalhos da plataforma. Rode "make" para ver a lista.
 .DEFAULT_GOAL := help
-.PHONY: help aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
+.PHONY: help aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-unseal aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
 
 export AWS_PROFILE ?= lab
 
@@ -10,6 +10,8 @@ INV_AWS    := inventory/aws/hosts.ini
 SSH_KEY    := ~/.ssh/id_ed25519_aws_lab
 SSH_OPTS   := -i $(SSH_KEY) -o UserKnownHostsFile=~/.ssh/known_hosts_aws_lab -o StrictHostKeyChecking=accept-new
 KUBECONFIG_AWS := ~/.kube/config-aws
+# Chave de destravamento e token inicial do OpenBao (gerados pelo playbook 03-argocd).
+OPENBAO_CRED := $(HOME)/.config/gitops-lab/openbao-aws.json
 
 # Faixas de IP extras liberadas no firewall (arquivo local, fora do Git; uma por linha).
 # O script converte o arquivo numa lista JSON para a variável admin_cidrs_extras do OpenTofu.
@@ -81,6 +83,13 @@ aws-grafana: ## Abre o Grafana em http://localhost:3000 (Ctrl+C encerra)
 
 aws-prometheus: ## Abre o Prometheus em http://localhost:9090 (sem login; Ctrl+C encerra)
 	KUBECONFIG=$(KUBECONFIG_AWS) kubectl -n observabilidade port-forward svc/monitoramento-prometheus 9090:9090
+
+# Se o pod do OpenBao reiniciar, ele volta selado e o ESO para de atualizar os
+# Secrets. A chave vai pela entrada padrão, sem aparecer na linha de comando.
+aws-unseal: ## Destrava o OpenBao (use se o pod dele reiniciar)
+	@python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["unseal_keys_b64"][0])' $(OPENBAO_CRED) | \
+		KUBECONFIG=$(KUBECONFIG_AWS) kubectl -n openbao exec -i openbao-0 -- \
+		sh -c 'read -r k; bao operator unseal "$$k" >/dev/null; bao status | grep -E "Initialized|Sealed"'
 
 aws-status: ## Mostra o que existe na AWS agora (o que está custando)
 	@# Falha com mensagem clara se não conseguir consultar (ex.: login expirado),

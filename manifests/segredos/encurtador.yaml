@@ -1,0 +1,53 @@
+# Segredos do encurtador, vindos do OpenBao pelo External Secrets Operator.
+# Aqui ficam só os PEDIDOS (de onde ler e qual Secret criar); os valores estão
+# no OpenBao e nunca no Git.
+#
+# Identidade própria do namespace: o OpenBao só aceita esta ServiceAccount no
+# papel "encurtador", cuja política lê apenas secret/encurtador/*.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: leitor-segredos
+  namespace: encurtador
+---
+# Como o ESO entra no OpenBao a partir deste namespace.
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+  namespace: encurtador
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  provider:
+    vault:
+      server: http://openbao.openbao.svc:8200
+      path: secret
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: encurtador
+          serviceAccountRef:
+            name: leitor-segredos
+---
+# Cria o Secret "encurtador-db" (o mesmo nome que o Postgres, as migrations e a
+# aplicação já usam) com todas as chaves de secret/encurtador/db.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: encurtador-db
+  namespace: encurtador
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  # A cada minuto o ESO confere o OpenBao: uma senha trocada lá chega aqui sozinha.
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: SecretStore
+    name: openbao
+  target:
+    name: encurtador-db
+  dataFrom:
+    - extract:
+        key: encurtador/db
