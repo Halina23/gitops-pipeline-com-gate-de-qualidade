@@ -36,9 +36,10 @@ spec:
             limits: { cpu: 100m, memory: 64Mi }
       containers:
         - name: migrate
-          # ATENÇÃO: precisa ser a MESMA imagem do Deployment (app.yaml). Senão as
-          # migrations novas do código não rodam antes da aplicação subir.
-          image: ghcr.io/halina23/encurtador-links:sha-f7b8278dc80389fc2d92dabc6b452d7b790247d0
+          # Mesma imagem do Deployment: a versão real vem do kustomization.yaml,
+          # que a aplica nos dois. Assim as migrations novas sempre rodam antes da
+          # aplicação subir.
+          image: ghcr.io/halina23/encurtador-links:definida-no-kustomization
           command: ["alembic", "upgrade", "head"]
           env:
             - name: DATABASE_URL
