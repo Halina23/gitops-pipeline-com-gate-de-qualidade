@@ -12,6 +12,7 @@ resources:
   - postgres.yaml
   - migrate-job.yaml
   - app.yaml
+  - https.yaml
   - servicemonitor.yaml
   - dashboard.yaml
   - alertas.yaml

@@ -51,8 +51,8 @@ aws-argocd: ## Instala o Argo CD e inicia o GitOps (deploy do encurtador)
 
 aws-all: aws-up aws-bootstrap aws-k3s aws-argocd aws-nodes ## Tudo: VM + bootstrap + k3s + Argo CD
 
-aws-url: ## Mostra o endereço público do encurtador
-	@echo "http://$$(tofu -chdir=$(TOFU_AWS) output -raw public_ip)/"
+aws-url: ## Mostra o endereço público do encurtador (HTTPS via sslip.io)
+	@echo "https://$$(tofu -chdir=$(TOFU_AWS) output -raw public_ip | tr . -).sslip.io/"
 
 aws-argocd-ui: ## Abre o painel do Argo CD em https://localhost:8080 (Ctrl+C encerra)
 	@echo "Usuário: admin | Senha: $$(KUBECONFIG=$(KUBECONFIG_AWS) kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)"

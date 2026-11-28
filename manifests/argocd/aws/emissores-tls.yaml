@@ -1,0 +1,29 @@
+# Emissores de certificado (ClusterIssuers) do Let's Encrypt: staging e produção.
+# Ficam numa Application separada porque dependem dos CRDs que o cert-manager
+# instala; o retry cobre o intervalo até eles existirem.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: emissores-tls
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade.git
+    targetRevision: master
+    path: manifests/cert-manager
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

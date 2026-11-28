@@ -77,7 +77,7 @@ Ciclo completo com o Makefile (rode `make` para ver todos os alvos):
 ```bash
 aws login --profile lab --remote   # se a sessão expirou
 make aws-all                        # VM + bootstrap + k3s + Argo CD (pede "yes" no apply)
-make aws-url                        # endereço público do encurtador
+make aws-url                        # endereço do encurtador: https://<ip-com-traços>.sslip.io/
 make aws-grafana                    # Grafana em http://localhost:3000
 make aws-prometheus                 # Prometheus em http://localhost:9090
 make aws-down                       # destrói tudo ao final
@@ -85,6 +85,14 @@ make aws-down                       # destrói tudo ao final
 
 Se o SSH ou o `kubectl` pararem de responder no meio da sessão (o IP mudou), rode
 `make aws-ip`: ele atualiza só as regras do firewall.
+
+**HTTPS:** o encurtador responde em `https://<ip-com-traços>.sslip.io/` (o
+[sslip.io](https://sslip.io) devolve o próprio IP para esse nome, sem precisar
+comprar domínio). O cert-manager pede o certificado ao Let's Encrypt e renova
+sozinho; quem entra por `http://` é redirecionado. Como o nome muda com o IP, o
+pedido de certificado é criado pelo playbook `03-argocd`; emissor em
+`tls_emissor` (`inventory/aws/group_vars`): `letsencrypt-staging` para testes,
+`letsencrypt-producao` para um certificado válido nos navegadores.
 
 **Desligamento automático:** a VM se encerra sozinha **4 horas depois do boot**
 (variável `auto_desligar_horas`), mesmo que ninguém rode o `aws-down`. Um timer

@@ -38,6 +38,13 @@ spec:
             - name: LOG_LEVEL
               value: INFO
             # BASE_URL vazio: os links curtos usam o endereço da requisição.
+            # O Traefik avisa o protocolo original (https) no cabeçalho
+            # X-Forwarded-Proto. O uvicorn só confia nesse cabeçalho vindo de IPs
+            # autorizados; "*" é aceitável aqui porque o tráfego de fora do cluster
+            # só chega ao pod passando pelo Traefik (não há porta exposta direto).
+            # Sem isso, os links curtos sairiam com http://.
+            - name: FORWARDED_ALLOW_IPS
+              value: "*"
             # Traces (OpenTelemetry): enviados ao Alloy, que repassa ao Tempo.
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://alloy.observabilidade.svc:4318
@@ -82,7 +89,14 @@ spec:
       port: 9000
       targetPort: metrics
 ---
-# Rota pública: o Traefik (Ingress Controller do k3s) recebe na porta 80 da VM.
+# Rota pública HTTPS: o Traefik (Ingress Controller do k3s) recebe na porta 443
+# (entrypoint "websecure") com o certificado do Secret encurtador-tls. Quem chega
+# pela porta 80 é redirecionado para cá (ver https.yaml).
+#
+# Sem "host": aceita o nome sslip.io do ambiente, que muda a cada IP. O
+# certificado com esse nome é pedido pelo Ansible (playbook 03-argocd), porque o
+# nome depende do IP e não pode ficar fixo no Git. Enquanto o certificado não sai,
+# o Traefik usa um autoassinado.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -90,8 +104,12 @@ metadata:
   namespace: encurtador
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
+  tls:
+    - secretName: encurtador-tls
   rules:
     - http:
         paths:
