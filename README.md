@@ -132,7 +132,7 @@ apps/
 manifests/
   ai-gate/      # Deployment/Service/Namespace/ServiceAccount do ai-gate
   argocd/       # Applications do Argo CD (aws/: as do ambiente AWS, app-of-apps)
-  encurtador/   # encurtador de links: app, Postgres, migrations, dashboard, alertas
+  encurtador/   # encurtador de links: app, Postgres, migrations, dashboard, alertas (Kustomize)
   observabilidade/ # values dos charts: kube-prometheus-stack, Loki, Alloy
   tempo/        # Tempo (traces), com manifestos próprios
 policy/
@@ -148,6 +148,17 @@ conftest test manifests/*/*.yaml -p policy
 ```
 
 Valida boas práticas que o gate de IA não teria como pegar sozinho (ele revisa diffs de código, não o YAML final aplicado no cluster): resources.requests/limits definidos, readinessProbe/livenessProbe presentes, imagem com tag explícita (nunca `:latest`), e `metadata.namespace` definido em recursos namespaced. Isso é o mesmo comando que o job `policy` do CI roda automaticamente a cada push/PR.
+
+### Publicar uma versão nova do encurtador
+
+O CI do encurtador publica cada versão no GHCR com a tag `sha-<commit>`. Para
+colocá-la no ar, troque **só** o `newTag` em
+[`manifests/encurtador/kustomization.yaml`](manifests/encurtador/kustomization.yaml)
+e faça o merge: o Kustomize aplica a mesma imagem no Deployment e no Job de
+migrations, e o Argo CD sincroniza sozinho. Os arquivos `app.yaml` e
+`migrate-job.yaml` têm só um marcador (`:definida-no-kustomization`).
+
+Para ver o resultado final antes do merge: `kubectl kustomize manifests/encurtador`.
 
 ## Incidentes e simulações
 
