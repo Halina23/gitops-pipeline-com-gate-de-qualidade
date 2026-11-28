@@ -26,4 +26,4 @@ kubeconfig_dest: ~/.kube/config-aws
 # <ip-com-traços>.sslip.io (o sslip.io responde esse nome com o próprio IP).
 tls_habilitado: true
 # letsencrypt-staging (teste, sem limites) ou letsencrypt-producao (válido nos navegadores)
-tls_emissor: letsencrypt-staging
+tls_emissor: letsencrypt-producao
