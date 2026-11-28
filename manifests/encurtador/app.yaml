@@ -23,8 +23,8 @@ spec:
         runAsGroup: 1000
       containers:
         - name: encurtador
-          # ATENÇÃO: ao trocar a imagem, troque também no migrate-job.yaml.
-          image: ghcr.io/halina23/encurtador-links:sha-f7b8278dc80389fc2d92dabc6b452d7b790247d0
+          # A versão real vem do kustomization.yaml (images: newTag).
+          image: ghcr.io/halina23/encurtador-links:definida-no-kustomization
           ports:
             - name: http
               containerPort: 8000
