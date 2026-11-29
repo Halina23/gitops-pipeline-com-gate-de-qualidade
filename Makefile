@@ -1,6 +1,6 @@
 # Atalhos da plataforma. Rode "make" para ver a lista.
 .DEFAULT_GOAL := help
-.PHONY: help aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-unseal aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
+.PHONY: help test-alertas aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-unseal aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
 
 export AWS_PROFILE ?= lab
 
@@ -20,6 +20,21 @@ export TF_VAR_admin_cidrs_extras := $(shell $(ANSIBLE)/scripts/cidrs-para-json.s
 
 help: ## Mostra esta ajuda
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
+
+# --- Testes locais (não precisam da AWS) ---
+
+# Imagem do Prometheus só para usar o promtool (versão fixa).
+PROMETHEUS_IMG := prom/prometheus:v3.16.0
+TESTE_ALERTAS  := tests/alertas
+
+# O promtool não lê o PrometheusRule (formato do Kubernetes): extrai o "spec"
+# para um arquivo temporário de regras, confere a sintaxe e roda os testes.
+test-alertas: ## Testa as regras de alerta do encurtador com o promtool (Docker)
+	@python3 -c 'import sys,yaml; yaml.safe_dump(yaml.safe_load(open(sys.argv[1]))["spec"], open(sys.argv[2],"w"), allow_unicode=True, sort_keys=False)' \
+		manifests/encurtador/alertas.yaml $(TESTE_ALERTAS)/regras.yaml
+	docker run --rm -v "$(CURDIR)/$(TESTE_ALERTAS)":/testes -w /testes --entrypoint promtool $(PROMETHEUS_IMG) check rules regras.yaml
+	docker run --rm -v "$(CURDIR)/$(TESTE_ALERTAS)":/testes -w /testes --entrypoint promtool $(PROMETHEUS_IMG) test rules encurtador-test.yaml
+	@rm -f $(TESTE_ALERTAS)/regras.yaml
 
 # --- AWS (ambiente efêmero) ---
 

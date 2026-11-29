@@ -1,0 +1,105 @@
+# Testes de unidade das regras de alerta do encurtador (promtool test rules).
+# Rodar: make test-alertas (extrai as regras do PrometheusRule e roda o promtool).
+#
+# Cada cenário simula as séries do kube-state-metrics a cada 30 s. "stale" é o
+# que o Prometheus registra quando a série some (pod apagado ou container
+# rodando por um instante); "_" é ausência de amostra.
+rule_files:
+  - regras.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # Simulação 008: Job de migrations em ImagePullBackOff por 10 min, apagado e
+  # recriado pelo retry do Argo CD (1 min sem pod), de novo em ImagePullBackOff.
+  # As regras padrão zeravam nesse ponto; esta não pode zerar.
+  - interval: 30s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="encurtador", pod="encurtador-migrate-aaaaa", container="migrate", reason="ImagePullBackOff"}'
+        values: '1x20 stale'
+      - series: 'kube_pod_container_status_waiting_reason{namespace="encurtador", pod="encurtador-migrate-bbbbb", container="migrate", reason="ImagePullBackOff"}'
+        values: '_x22 1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EncurtadorPodTravado
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: EncurtadorPodTravado
+        exp_alerts: &pod_travado
+          - exp_labels:
+              alertname: EncurtadorPodTravado
+              namespace: encurtador
+              severity: warning
+              servico: encurtador
+            exp_annotations:
+              summary: "Pod do encurtador não consegue rodar"
+              description: "Um pod do namespace encurtador está há mais de 5 minutos em erro de imagem ou reiniciando sem parar (ErrImagePull, ImagePullBackOff, CrashLoopBackOff). O site pode seguir no ar com a versão anterior: confira o último deploy e o Argo CD."
+      # Durante a troca de Job (sem pod entre 10 e 11 min) o alerta continua.
+      - eval_time: 11m
+        alertname: EncurtadorPodTravado
+        exp_alerts: *pod_travado
+      - eval_time: 14m
+        alertname: EncurtadorPodTravado
+        exp_alerts: *pod_travado
+
+  # Simulação 009: CrashLoopBackOff. Entre um reinício e outro o container roda
+  # por um instante e a série some (stale). A janela de 2 min cobre essas falhas.
+  - interval: 30s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="encurtador", pod="encurtador-5b57ffbc9f-ngltz", container="encurtador", reason="CrashLoopBackOff"}'
+        values: '1 1 stale 1 1 1 stale 1 1 1 1 stale 1 1 1 1 1 stale 1 1 1 1 1 1 stale 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: EncurtadorPodTravado
+        exp_alerts: *pod_travado
+
+  # Imagem que demora para baixar: 2 min em ImagePullBackOff e depois sobe.
+  # Não pode avisar.
+  - interval: 30s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="encurtador", pod="encurtador-lento-ccccc", container="encurtador", reason="ImagePullBackOff"}'
+        values: '1x4 stale'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: EncurtadorPodTravado
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: EncurtadorPodTravado
+        exp_alerts: []
+
+  # Pod de outro namespace travado: não é problema do encurtador.
+  - interval: 30s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="observabilidade", pod="outro-ddddd", container="outro", reason="CrashLoopBackOff"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EncurtadorPodTravado
+        exp_alerts: []
+
+  # Simulação 009: o rollout passa do progressDeadlineSeconds aos 10 min.
+  - interval: 30s
+    input_series:
+      - series: 'kube_deployment_status_condition{namespace="encurtador", deployment="encurtador", condition="Progressing", status="false"}'
+        values: '0x20 1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: EncurtadorDeployTravado
+        exp_alerts: []
+      - eval_time: 10m30s
+        alertname: EncurtadorDeployTravado
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: EncurtadorDeployTravado
+        exp_alerts:
+          - exp_labels:
+              alertname: EncurtadorDeployTravado
+              namespace: encurtador
+              deployment: encurtador
+              condition: Progressing
+              status: "false"
+              severity: warning
+              servico: encurtador
+            exp_annotations:
+              summary: "Deploy do encurtador travado"
+              description: "A versão nova do encurtador não ficou pronta dentro do prazo (ProgressDeadlineExceeded). O pod antigo segue servindo; confira o último deploy e o Argo CD."

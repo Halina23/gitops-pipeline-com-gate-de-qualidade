@@ -13,3 +13,6 @@
 
 # Inventário da AWS: gerado a cada VM (scripts/gerar-inventario-aws.sh)
 infra/ansible/inventory/aws/hosts.ini
+
+# Arquivo temporário gerado pelo make test-alertas
+tests/alertas/regras.yaml
