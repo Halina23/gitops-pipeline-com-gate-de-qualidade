@@ -3,7 +3,7 @@
 Plataforma Kubernetes **efêmera** na AWS, criada do zero com código e operada por
 GitOps. Ela roda o [encurtador de links](https://github.com/Halina23/encurtador-links)
 (FastAPI + PostgreSQL) com HTTPS, observabilidade completa (métricas, logs, traces e
-alertas por e-mail) e segredos num cofre. Sobe inteira em cerca de 10 minutos e é
+alertas por Discord ou e-mail) e segredos num cofre. Sobe inteira em cerca de 10 minutos e é
 destruída ao fim de cada sessão.
 
 **Fluxo:** OpenTofu cria a rede e a VM → Ansible configura o sistema e instala o k3s
@@ -17,7 +17,7 @@ e o Argo CD → o Argo CD instala todo o resto a partir deste repositório.
   sync automático, *self-heal* e ordem de instalação por ondas e hooks.
 - **Observabilidade ligada de ponta a ponta:** Prometheus, Grafana, Loki e Tempo.
   Um log tem o `trace_id` que abre o trace da requisição, e do trace se volta aos
-  logs. Alertas do Alertmanager chegam por e-mail.
+  logs. Alertas do Alertmanager chegam pelo Discord (e por e-mail, se configurado).
 - **HTTPS sem comprar domínio:** cert-manager + Let's Encrypt + sslip.io, com
   certificado renovado sozinho e redirecionamento de HTTP.
 - **Segredos num cofre:** OpenBao + External Secrets Operator. No Git ficam só os
@@ -36,7 +36,7 @@ e o Argo CD → o Argo CD instala todo o resto a partir deste repositório.
                     │    ▲           │ métricas (:9000), logs (stdout), traces (OTLP)   │
                     │ cert-manager   ▼                                                  │
                     │ (Let's       Prometheus · Loki ◄─ Alloy ─► Tempo                  │
-                    │  Encrypt)          └──────── Grafana ────────┘   Alertmanager ─► e-mail
+                    │  Encrypt)          └──────── Grafana ────────┘   Alertmanager ─► Discord
                     │                                                                   │
                     │ OpenBao ─► External Secrets ─► Secrets dos apps                   │
                     │ Argo CD ◄── este repositório (manifests/)                         │
@@ -56,7 +56,7 @@ O encurtador tem repositório próprio: o CI dele testa, verifica vulnerabilidad
 | Configuração | **Ansible** | Usuário e SSH endurecidos, k3s, Argo CD, cofre e pedido de certificado |
 | Orquestração | **k3s** | Kubernetes single-node, com Traefik como Ingress |
 | GitOps | **Argo CD** + **Kustomize** | App-of-apps, sync automático, imagem do encurtador definida num lugar só |
-| Métricas e alertas | **Prometheus**, **Grafana**, **Alertmanager** | Método RED, dashboard como código, alertas por e-mail (Gmail) |
+| Métricas e alertas | **Prometheus**, **Grafana**, **Alertmanager** | Método RED, dashboard como código, alertas pelo Discord ou por e-mail (Gmail) |
 | Logs | **Loki** + **Alloy** | Logs JSON de todos os pods, com `request_id` e `trace_id` |
 | Traces | **Tempo** + **OpenTelemetry** | Um span por requisição e por consulta ao banco |
 | HTTPS | **cert-manager** + **Let's Encrypt** + **sslip.io** | Certificado válido para `<ip>.sslip.io`, renovado sozinho |
@@ -67,7 +67,8 @@ O encurtador tem repositório próprio: o CI dele testa, verifica vulnerabilidad
 ## Segurança
 
 - **Nenhum segredo no Git.** Senhas geradas a cada ambiente e guardadas no OpenBao;
-  e-mails e a senha de app do Gmail ficam em arquivos locais (`~/.config/gitops-lab/`).
+  o webhook do Discord, os e-mails e a senha de app do Gmail ficam em arquivos locais
+  (`~/.config/gitops-lab/`).
 - **Menor privilégio:** cada namespace tem uma identidade e uma política que lê só
   o próprio caminho no cofre (acesso cruzado testado e negado).
 - **Rede:** SSH e API do Kubernetes liberados só para os IPs de administração;
@@ -127,8 +128,13 @@ Em `~/.config/gitops-lab/` (pasta com permissão `700`, arquivos com `600`):
 
 | Arquivo | Conteúdo |
 |---|---|
-| `alertas.yml` | `email_remetente:` e `email_destinatario:` dos alertas |
+| `discord-webhook` | URL do webhook de um canal do Discord, onde o Alertmanager posta os alertas. É uma credencial: não colar em chat nem em print |
+| `alertas.yml` | `email_remetente:` e `email_destinatario:` dos alertas por e-mail |
 | `gmail-app-password` | Senha de app do Gmail (16 letras), usada pelo Alertmanager para enviar os e-mails |
+
+Precisa existir ao menos um canal: o `discord-webhook`, ou o `gmail-app-password`
+junto com o `alertas.yml`. Cada canal só é ligado se o arquivo existir e não estiver
+vazio, então dá para ligar ou desligar um canal sem mudar o Git.
 | `admin-cidrs.txt` (opcional) | Faixas de IP extras liberadas para SSH e para a API do Kubernetes, uma por linha. Útil quando a operadora alterna o IP. Sem ele, só o IP atual é liberado. |
 | `openbao-aws.json` (gerado) | Chave de destravamento e token inicial do OpenBao, criados pelo playbook a cada ambiente (sobrescrito na próxima subida) |
 
