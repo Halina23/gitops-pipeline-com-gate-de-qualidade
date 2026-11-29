@@ -20,4 +20,4 @@ resources:
 images:
   # Para publicar uma versão nova do encurtador: troque só esta tag.
   - name: ghcr.io/halina23/encurtador-links
-    newTag: sha-f7b8278dc80389fc2d92dabc6b452d7b790247d1
+    newTag: sha-f7b8278dc80389fc2d92dabc6b452d7b790247d0
