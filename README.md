@@ -25,7 +25,7 @@ e o Argo CD → o Argo CD instala todo o resto a partir deste repositório.
   chega ao Kubernetes sozinha (15 s no teste).
 - **Custo sob controle:** a VM se encerra sozinha 4 horas depois de ligar, e dois
   budgets avisam por e-mail sobre cobrança real e sobre consumo dos créditos.
-- **Problemas reais documentados:** 9 incidentes e simulações em formato de
+- **Problemas reais documentados:** 10 incidentes e simulações em formato de
   postmortem sem culpados, com causa raiz e prevenção.
 
 ## Arquitetura
@@ -98,6 +98,7 @@ Problemas reais encontrados operando a plataforma e falhas provocadas de propós
 | [007](docs/incidentes/007-ambiente-esquecido-ligado.md) | Real | Ambiente efêmero ficou ~42 h ligado sem uso | Sessão interrompida pulou o `destroy`; o budget exclui créditos e nada desliga sozinho |
 | [008](docs/incidentes/008-simulacao-tag-de-imagem-inexistente.md) | Simulação | Deploy com tag de imagem inexistente + rollback por `git revert` | Sync waves mantiveram o site no ar; falha silenciosa (nenhum alerta) e o revert só destravou após encerrar a operação antiga do Argo CD |
 | [009](docs/incidentes/009-simulacao-self-heal-e-falta-de-memoria.md) | Simulação | Self-heal + limite de memória abaixo do uso real | Self-heal em ~1 s; OOM registrado como `Error` 137 (só o `dmesg` confirmou); alertas dispararam mas foram para o receiver `nulo` (0 e-mails) |
+| [010](docs/incidentes/010-canal-de-email-dos-alertas-quebrado.md) | Real | Canal de e-mail dos alertas quebrado sem ninguém saber | Senha de app revogada pelo Google; com um canal só, nada avisava da falha. Corrigido com o Discord como canal de avisos e regras novas de pod e deploy travados (testadas com o promtool) |
 
 As decisões de arquitetura estão em [`docs/decisoes/`](docs/decisoes/).
 
