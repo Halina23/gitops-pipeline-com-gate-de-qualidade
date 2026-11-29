@@ -16,6 +16,7 @@ no ambiente efêmero da AWS para validar o comportamento da plataforma.
 | [007](007-ambiente-esquecido-ligado.md) | Real | Ambiente efêmero esquecido ligado | ~US$ 4–5 de créditos, sem cobrança real | ~42 h |
 | [008](008-simulacao-tag-de-imagem-inexistente.md) | Simulação | Deploy com tag de imagem inexistente e rollback | Nenhum para o usuário; deploy falhando em silêncio | ~40 min |
 | [009](009-simulacao-self-heal-e-falta-de-memoria.md) | Simulação | Self-heal e limite de memória abaixo do uso real (OOM) | Nenhum para o usuário; rollout quebrado | ~26 min |
+| [010](010-canal-de-email-dos-alertas-quebrado.md) | Real | Canal de e-mail dos alertas quebrado sem ninguém saber | Nenhum aviso seria entregue | desconhecida (desde após 21/11) |
 
 ## Formato de cada registro
 
