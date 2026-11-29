@@ -1,26 +1,35 @@
-# Configuração do Alertmanager. Renderizada pelo playbook 03-argocd.yml num Secret
-# (alertmanager-monitoramento-alertmanager). Endereços e senha vêm de arquivos locais
-# em ~/.config/gitops-lab/, fora do Git; este template só tem a estrutura.
+# Configuração do Alertmanager. Renderizada pelo playbook 03-argocd.yml e gravada
+# no OpenBao (ou num Secret, no VirtualBox). Endereços, senha e webhook vêm de
+# arquivos locais em ~/.config/gitops-lab/, fora do Git; este template só tem a
+# estrutura.
+#
+# Canais de aviso, cada um ligado só se o arquivo local existir e não estiver vazio:
+#   - e-mail (Gmail): gmail-app-password + alertas.yml
+#   - Discord: discord-webhook (URL do webhook de um canal)
+{% set usa_email = smtp_senha | length > 0 %}
+{% set usa_discord = discord_webhook | length > 0 %}
 global:
   resolve_timeout: 5m
+{% if usa_email %}
   smtp_smarthost: smtp.gmail.com:587
   smtp_require_tls: true
   smtp_from: "Alertas do encurtador <{{ email_remetente }}>"
   smtp_auth_username: "{{ email_remetente }}"
   smtp_auth_password: "{{ smtp_senha }}"
+{% endif %}
 
 route:
-  # Padrão: não envia. O chart traz dezenas de alertas genéricos; mandar todos por
-  # e-mail viraria spam. Eles continuam visíveis no painel do Alertmanager.
+  # Padrão: não envia. O chart traz dezenas de alertas genéricos; mandar todos
+  # viraria spam. Eles continuam visíveis no painel do Alertmanager.
   receiver: nulo
   group_by: ["alertname", "namespace"]
-  group_wait: 30s      # espera alertas relacionados antes do primeiro e-mail
-  group_interval: 5m   # intervalo entre e-mails do mesmo grupo
+  group_wait: 30s      # espera alertas relacionados antes do primeiro aviso
+  group_interval: 5m   # intervalo entre avisos do mesmo grupo
   repeat_interval: 4h  # reenvia se o problema continuar
   routes:
-    - receiver: email
+    - receiver: avisos
       matchers: ['servico = "encurtador"']
-    - receiver: email
+    - receiver: avisos
       matchers: ['severity = "critical"']
 
 # Um alerta crítico ativo silencia os avisos da mesma origem.
@@ -31,7 +40,8 @@ inhibit_rules:
 
 receivers:
   - name: nulo
-  - name: email
+  - name: avisos
+{% if usa_email %}
     email_configs:
       - to: "{{ email_destinatario }}"
         send_resolved: true
@@ -39,3 +49,13 @@ receivers:
 {% raw %}
           Subject: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} - {{ .CommonAnnotations.summary }}'
 {% endraw %}
+{% endif %}
+{% if usa_discord %}
+    discord_configs:
+      - webhook_url: "{{ discord_webhook }}"
+        send_resolved: true
+{% raw %}
+        title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} - {{ .CommonAnnotations.summary }}'
+        message: '{{ range .Alerts }}{{ .Annotations.description }}{{ "\n" }}{{ end }}'
+{% endraw %}
+{% endif %}
