@@ -14,6 +14,8 @@ no ambiente efêmero da AWS para validar o comportamento da plataforma.
 | [005](005-simulacao-alerta-por-email.md) | Simulação | Alerta de ponta a ponta: banco inacessível → e-mail | Página fora do ar (503) | ~2 min |
 | [006](006-teste-de-carga-limite-de-cpu.md) | Simulação | Teste de carga (k6): limite de CPU do pod como gargalo | Latência alta no pico, sem falhas | ~8 min |
 | [007](007-ambiente-esquecido-ligado.md) | Real | Ambiente efêmero esquecido ligado | ~US$ 4–5 de créditos, sem cobrança real | ~42 h |
+| [008](008-simulacao-tag-de-imagem-inexistente.md) | Simulação | Deploy com tag de imagem inexistente e rollback | Nenhum para o usuário; deploy falhando em silêncio | ~40 min |
+| [009](009-simulacao-self-heal-e-falta-de-memoria.md) | Simulação | Self-heal e limite de memória abaixo do uso real (OOM) | Nenhum para o usuário; rollout quebrado | ~26 min |
 
 ## Formato de cada registro
 
