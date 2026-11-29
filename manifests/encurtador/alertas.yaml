@@ -57,3 +57,41 @@ spec:
           annotations:
             summary: "Encurtador lento"
             description: "O p95 da latência está em {{ $value | humanizeDuration }} (limite: 500 ms)."
+
+        # Deploy quebrado sem afetar o usuário (simulações 008 e 009): um pod do
+        # namespace não consegue rodar. Olha o namespace inteiro (max by namespace)
+        # com janela de 2 min (max_over_time) para a contagem do "for" não zerar
+        # quando o Argo CD recria o Job ou quando o container reinicia por um
+        # instante. As regras padrão (KubePodNotReady, KubeJobFailed) zeravam assim
+        # e, por serem warning, nem iam para o e-mail.
+        - alert: EncurtadorPodTravado
+          expr: |
+            max by (namespace) (
+              max_over_time(kube_pod_container_status_waiting_reason{
+                namespace="encurtador",
+                reason=~"ErrImagePull|ImagePullBackOff|CrashLoopBackOff|CreateContainerConfigError"
+              }[2m])
+            ) > 0
+          for: 5m
+          labels:
+            severity: warning
+            servico: encurtador
+          annotations:
+            summary: "Pod do encurtador não consegue rodar"
+            description: "Um pod do namespace encurtador está há mais de 5 minutos em erro de imagem ou reiniciando sem parar (ErrImagePull, ImagePullBackOff, CrashLoopBackOff). O site pode seguir no ar com a versão anterior: confira o último deploy e o Argo CD."
+
+        # O rollout passou do progressDeadlineSeconds sem ficar pronto. É o mesmo
+        # sinal que deixa o app Degraded no Argo CD.
+        - alert: EncurtadorDeployTravado
+          expr: |
+            kube_deployment_status_condition{
+              namespace="encurtador", deployment="encurtador",
+              condition="Progressing", status="false"
+            } == 1
+          for: 1m
+          labels:
+            severity: warning
+            servico: encurtador
+          annotations:
+            summary: "Deploy do encurtador travado"
+            description: "A versão nova do encurtador não ficou pronta dentro do prazo (ProgressDeadlineExceeded). O pod antigo segue servindo; confira o último deploy e o Argo CD."

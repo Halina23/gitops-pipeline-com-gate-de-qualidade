@@ -118,6 +118,9 @@ make aws-down                       # destrói tudo ao final
 Se o SSH ou o `kubectl` pararem de responder no meio da sessão (o IP mudou), rode
 `make aws-ip`: ele atualiza só as regras do firewall.
 
+As regras de alerta do encurtador têm testes de unidade (`tests/alertas/`), que
+rodam sem a AWS: `make test-alertas` (usa o `promtool` numa imagem Docker).
+
 ### Arquivos locais (fora do Git)
 
 Em `~/.config/gitops-lab/` (pasta com permissão `700`, arquivos com `600`):
@@ -200,6 +203,7 @@ manifests/
   segredos/       # pedidos de segredo ao OpenBao (External Secrets), sem valores
   ai-gate/        # gate de IA (ambiente VirtualBox)
 policy/           # políticas Conftest/OPA
+tests/alertas/    # testes de unidade das regras de alerta (promtool)
 docs/
   decisoes/       # ADRs
   incidentes/     # postmortems e game days
