@@ -1,6 +1,6 @@
 # Atalhos da plataforma. Rode "make" para ver a lista.
 .DEFAULT_GOAL := help
-.PHONY: help test-alertas aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-unseal aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
+.PHONY: help test-alertas test-imagens aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-unseal aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
 
 export AWS_PROFILE ?= lab
 
@@ -35,6 +35,9 @@ test-alertas: ## Testa as regras de alerta do encurtador com o promtool (Docker)
 	docker run --rm -v "$(CURDIR)/$(TESTE_ALERTAS)":/testes -w /testes --entrypoint promtool $(PROMETHEUS_IMG) check rules regras.yaml
 	docker run --rm -v "$(CURDIR)/$(TESTE_ALERTAS)":/testes -w /testes --entrypoint promtool $(PROMETHEUS_IMG) test rules encurtador-test.yaml
 	@rm -f $(TESTE_ALERTAS)/regras.yaml
+
+test-imagens: ## Confere se as imagens dos manifestos existem no registry (kubectl + docker)
+	scripts/conferir-imagens.sh
 
 # --- AWS (ambiente efêmero) ---
 
