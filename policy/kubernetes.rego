@@ -52,3 +52,50 @@ deny contains msg if {
 	not input.metadata.namespace
 	msg := sprintf("%s '%s' nao define metadata.namespace", [input.kind, input.metadata.name])
 }
+
+# --- Memória (depois da simulação 009) ---
+# A 009 mostrou que só exigir que o limite exista não basta: um limite de 40Mi
+# passou pelo gate e o pod do encurtador (que usa ~98Mi) morreu ao iniciar.
+
+cargas := {"Deployment", "StatefulSet", "Job"}
+
+# Todos os containers de uma carga, inclusive os initContainers.
+containers_da_carga contains c if {
+	cargas[input.kind]
+	c := input.spec.template.spec.containers[_]
+}
+
+containers_da_carga contains c if {
+	cargas[input.kind]
+	c := input.spec.template.spec.initContainers[_]
+}
+
+# Piso para qualquer container: pega erros grosseiros (ex.: "4Mi" no lugar de "40Mi").
+piso_memoria := "32Mi"
+
+deny contains msg if {
+	c := containers_da_carga[_]
+	limite := c.resources.limits.memory
+	units.parse_bytes(limite) < units.parse_bytes(piso_memoria)
+	msg := sprintf("%s '%s' container '%s': limite de memoria %s abaixo do piso de %s", [input.kind, input.metadata.name, c.name, limite, piso_memoria])
+}
+
+# Mínimo por app, medido e declarado na annotation gitops-lab/memoria-minima.
+# Vale para os containers principais (initContainers costumam precisar de menos).
+deny contains msg if {
+	cargas[input.kind]
+	minimo := input.metadata.annotations["gitops-lab/memoria-minima"]
+	c := input.spec.template.spec.containers[_]
+	limite := c.resources.limits.memory
+	units.parse_bytes(limite) < units.parse_bytes(minimo)
+	msg := sprintf("%s '%s' container '%s': limite de memoria %s abaixo do minimo de %s medido para este app (annotation gitops-lab/memoria-minima)", [input.kind, input.metadata.name, c.name, limite, minimo])
+}
+
+# O Kubernetes recusa request maior que o limite; aqui o erro aparece já no PR.
+deny contains msg if {
+	c := containers_da_carga[_]
+	pedido := c.resources.requests.memory
+	limite := c.resources.limits.memory
+	units.parse_bytes(pedido) > units.parse_bytes(limite)
+	msg := sprintf("%s '%s' container '%s': requests.memory %s maior que limits.memory %s", [input.kind, input.metadata.name, c.name, pedido, limite])
+}

@@ -1,6 +1,6 @@
 # Atalhos da plataforma. Rode "make" para ver a lista.
 .DEFAULT_GOAL := help
-.PHONY: help test-alertas test-imagens aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-unseal aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
+.PHONY: help test-alertas test-imagens test-politicas aws-check aws-up aws-ip aws-inventory aws-bootstrap aws-k3s aws-argocd aws-url aws-argocd-ui aws-grafana aws-prometheus aws-unseal aws-all aws-ssh aws-tempo aws-prorrogar aws-nodes aws-status aws-down
 
 export AWS_PROFILE ?= lab
 
@@ -38,6 +38,13 @@ test-alertas: ## Testa as regras de alerta do encurtador com o promtool (Docker)
 
 test-imagens: ## Confere se as imagens dos manifestos existem no registry (kubectl + docker)
 	scripts/conferir-imagens.sh
+
+# Mesmas checagens do Quality Gate (CI), mais os testes das próprias políticas.
+CONFTEST_IMG := openpolicyagent/conftest:v0.71.1
+
+test-politicas: ## Testa as políticas do Conftest e aplica nos manifestos (Docker)
+	docker run --rm -v "$(CURDIR)":/w -w /w $(CONFTEST_IMG) verify -p policy
+	docker run --rm -v "$(CURDIR)":/w -w /w $(CONFTEST_IMG) test manifests/*/*.yaml -p policy
 
 # --- AWS (ambiente efêmero) ---
 
