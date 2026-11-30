@@ -13,6 +13,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: conftest verify (testes das politicas)
+        run: ~/.local/bin/conftest verify -p policy
+
       - name: conftest test
         run: ~/.local/bin/conftest test manifests/*/*.yaml -p policy
 

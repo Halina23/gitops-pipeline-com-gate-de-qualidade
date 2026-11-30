@@ -127,6 +127,11 @@ Antes do merge, o workflow `Imagens` (runner do GitHub) confere se toda imagem
 usada nos manifestos existe no registry, com a tag real montada pelo Kustomize.
 Para rodar localmente: `make test-imagens`.
 
+As políticas do Conftest (`policy/`) também têm testes, e rodam junto com as
+checagens do Quality Gate: `make test-politicas`. Elas exigem limites de memória
+acima de um piso (32Mi) e, onde o app declara o uso medido na annotation
+`gitops-lab/memoria-minima`, acima desse mínimo.
+
 ### Arquivos locais (fora do Git)
 
 Em `~/.config/gitops-lab/` (pasta com permissão `700`, arquivos com `600`):

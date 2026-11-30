@@ -6,6 +6,10 @@ metadata:
   namespace: encurtador
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    # Mínimo de limite de memória aceito pelo Conftest (policy/kubernetes.rego).
+    # Uso medido no Prometheus: ~98Mi em repouso, pico de 100Mi (29/11). Com 40Mi
+    # o pod morre ao iniciar (simulação 009); 128Mi dá folga sobre o uso real.
+    gitops-lab/memoria-minima: "128Mi"
 spec:
   replicas: 1
   selector:
