@@ -1,0 +1,30 @@
+name: Imagens
+
+# Confere se as imagens dos manifestos existem no registry antes do merge
+# (simulação 008: um erro de digitação na tag só falhou dentro do cluster).
+# Roda no runner do GitHub (não depende da VM do VirtualBox) e não precisa de
+# login: as imagens usadas são públicas.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "manifests/**"
+      - "scripts/conferir-imagens.sh"
+      - ".github/workflows/imagens.yml"
+  push:
+    branches: [master]
+    paths:
+      - "manifests/**"
+
+permissions:
+  contents: read
+
+jobs:
+  conferir:
+    name: Imagens existem no registry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir as imagens dos manifestos
+        run: scripts/conferir-imagens.sh
