@@ -120,8 +120,9 @@ make aws-down                       # destrói tudo ao final
 Se o SSH ou o `kubectl` pararem de responder no meio da sessão (o IP mudou), rode
 `make aws-ip`: ele atualiza só as regras do firewall.
 
-As regras de alerta do encurtador têm testes de unidade (`tests/alertas/`), que
-rodam sem a AWS: `make test-alertas` (usa o `promtool` numa imagem Docker).
+As regras de alerta (do encurtador e do próprio Argo CD) têm testes de unidade
+(`tests/alertas/`), que rodam sem a AWS: `make test-alertas` (usa o `promtool`
+numa imagem Docker).
 
 Antes do merge, o workflow `Imagens` (runner do GitHub) confere se toda imagem
 usada nos manifestos existe no registry, com a tag real montada pelo Kustomize.
@@ -212,6 +213,7 @@ infra/
   ansible/        # bootstrap da VM, k3s, Argo CD, OpenBao e pedido de certificado
 manifests/
   argocd/aws/     # Applications do ambiente AWS (app-of-apps)
+  argocd-monitoramento/ # métricas e alertas do próprio Argo CD (sync travado, app degradado)
   encurtador/     # app, Postgres, migrations, dashboard, alertas, HTTPS (Kustomize)
   observabilidade/ # values dos charts: kube-prometheus-stack, Loki, Alloy
   tempo/          # Tempo (traces), com manifestos próprios

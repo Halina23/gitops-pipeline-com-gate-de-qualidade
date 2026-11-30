@@ -17,3 +17,11 @@ spec:
       enabled: false
     notifications:
       enabled: false
+    # Métricas do application-controller (porta 8082): estado de cada app,
+    # inclusive se há um sync em andamento. O ServiceMonitor que manda o
+    # Prometheus coletá-las fica no Git (manifests/argocd-monitoramento), porque
+    # o CRD de ServiceMonitor só existe depois que o Argo CD instala o
+    # kube-prometheus-stack.
+    controller:
+      metrics:
+        enabled: true

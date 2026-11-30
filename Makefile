@@ -27,14 +27,17 @@ help: ## Mostra esta ajuda
 PROMETHEUS_IMG := prom/prometheus:v3.16.0
 TESTE_ALERTAS  := tests/alertas
 
-# O promtool não lê o PrometheusRule (formato do Kubernetes): extrai o "spec"
-# para um arquivo temporário de regras, confere a sintaxe e roda os testes.
-test-alertas: ## Testa as regras de alerta do encurtador com o promtool (Docker)
-	@python3 -c 'import sys,yaml; yaml.safe_dump(yaml.safe_load(open(sys.argv[1]))["spec"], open(sys.argv[2],"w"), allow_unicode=True, sort_keys=False)' \
-		manifests/encurtador/alertas.yaml $(TESTE_ALERTAS)/regras.yaml
-	docker run --rm -v "$(CURDIR)/$(TESTE_ALERTAS)":/testes -w /testes --entrypoint promtool $(PROMETHEUS_IMG) check rules regras.yaml
-	docker run --rm -v "$(CURDIR)/$(TESTE_ALERTAS)":/testes -w /testes --entrypoint promtool $(PROMETHEUS_IMG) test rules encurtador-test.yaml
-	@rm -f $(TESTE_ALERTAS)/regras.yaml
+# O promtool não lê o PrometheusRule (formato do Kubernetes): extrai o "spec" de
+# cada um para um arquivo temporário de regras, confere a sintaxe e roda os testes.
+EXTRAI_REGRAS := python3 -c 'import sys,yaml; yaml.safe_dump(yaml.safe_load(open(sys.argv[1]))["spec"], open(sys.argv[2],"w"), allow_unicode=True, sort_keys=False)'
+PROMTOOL      := docker run --rm -v "$(CURDIR)/$(TESTE_ALERTAS)":/testes -w /testes --entrypoint promtool $(PROMETHEUS_IMG)
+
+test-alertas: ## Testa as regras de alerta (encurtador e Argo CD) com o promtool (Docker)
+	@$(EXTRAI_REGRAS) manifests/encurtador/alertas.yaml $(TESTE_ALERTAS)/regras-encurtador.yaml
+	@$(EXTRAI_REGRAS) manifests/argocd-monitoramento/alertas.yaml $(TESTE_ALERTAS)/regras-argocd.yaml
+	$(PROMTOOL) check rules regras-encurtador.yaml regras-argocd.yaml
+	$(PROMTOOL) test rules encurtador-test.yaml argocd-test.yaml
+	@rm -f $(TESTE_ALERTAS)/regras-*.yaml
 
 test-imagens: ## Confere se as imagens dos manifestos existem no registry (kubectl + docker)
 	scripts/conferir-imagens.sh

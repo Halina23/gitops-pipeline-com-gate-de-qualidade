@@ -1,0 +1,44 @@
+# Regras de alerta sobre o próprio Argo CD, para todos os apps da plataforma.
+# Label servico: plataforma -> rota "avisos" do Alertmanager (Discord).
+#
+# Origem: nos incidentes 001, 008 e 009 o Argo CD ficou preso numa operação de
+# sync (hook travado ou app Degraded, com retries) e nada avisou. Depois de um
+# revert, a tela chegou a mostrar "Synced" enquanto a operação antiga seguia.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-alertas
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: argocd
+      rules:
+        # O label "operation" de argocd_app_info vale "sync" enquanto existe uma
+        # operação de sync pendente ou em andamento (inclusive durante os retries)
+        # e fica vazio quando ela termina. Um sync normal leva segundos ou poucos
+        # minutos; na simulação 008 a operação ficou ~40 min.
+        # max by (name): o argocd_app_info tem um label "namespace" próprio (o do
+        # Application), que conflita com o do alvo da coleta.
+        - alert: ArgoCDSyncTravado
+          expr: |
+            max by (name) (argocd_app_info{operation="sync"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+            servico: plataforma
+          annotations:
+            summary: "Sync do Argo CD travado no app {{ $labels.name }}"
+            description: "O app {{ $labels.name }} está com uma operação de sync em andamento há mais de 15 minutos (hook travado ou retries). Mesmo que a tela mostre Synced, confira a operação no Argo CD; pode ser preciso encerrá-la (terminate-op)."
+
+        - alert: ArgoCDAppDegradado
+          expr: |
+            max by (name) (argocd_app_info{health_status="Degraded"}) == 1
+          for: 5m
+          labels:
+            severity: warning
+            servico: plataforma
+          annotations:
+            summary: "App {{ $labels.name }} degradado no Argo CD"
+            description: "O app {{ $labels.name }} está com saúde Degraded há mais de 5 minutos: algum recurso falhou (ex.: rollout que passou do prazo). Confira o último deploy e o Argo CD."

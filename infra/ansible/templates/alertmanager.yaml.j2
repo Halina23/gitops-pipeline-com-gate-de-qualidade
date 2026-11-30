@@ -30,6 +30,8 @@ route:
     - receiver: avisos
       matchers: ['servico = "encurtador"']
     - receiver: avisos
+      matchers: ['servico = "plataforma"']   # alertas do próprio Argo CD
+    - receiver: avisos
       matchers: ['severity = "critical"']
 
 # Um alerta crítico ativo silencia os avisos da mesma origem.
