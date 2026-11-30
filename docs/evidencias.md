@@ -6,7 +6,8 @@ postmortem com a história completa.
 
 - Os trechos de log são cópias das saídas, cortadas para caber na tela (`…`).
   **Horários em UTC** (os postmortems usam BRT, UTC−3).
-- IPs, senhas, e-mails e a URL do webhook foram omitidos. O ambiente é efêmero:
+- IPs públicos, senhas, e-mails e a URL do webhook foram omitidos (os IPs que
+  aparecem são internos do cluster). O ambiente é efêmero:
   os endereços usados nos testes já não existem.
 
 ## Sumário
@@ -15,10 +16,12 @@ postmortem com a história completa.
 |---|---|---|
 | [Alertas no Discord](#alertas-no-discord-firing-e-resolved) | Ciclo completo de um alerta: dispara, avisa, resolve | [010](incidentes/010-canal-de-email-dos-alertas-quebrado.md) |
 | [Testes das regras de alerta](#testes-das-regras-de-alerta-promtool) | As regras disparam nos cenários das simulações, e só neles | [PR #27](https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade/pull/27) |
+| [Plataforma no ar (30/11)](#plataforma-no-ar-3011) | 12 apps saudáveis, métricas do Argo CD coletadas, 7 regras carregadas | PRs [#30](https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade/pull/30) a [#32](https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade/pull/32) |
 | [Prevenção antes do merge](#prevenção-antes-do-merge) | As quebras da 008 e da 009 agora são barradas no PR; o alerta do Argo CD pega a armadilha do revert | PRs [#30](https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade/pull/30), [#31](https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade/pull/31), [#32](https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade/pull/32) |
 | [Simulação 008](#simulação-008-tag-de-imagem-inexistente) | Deploy quebrado sem derrubar o site; Argo CD preso após o revert | [008](incidentes/008-simulacao-tag-de-imagem-inexistente.md) |
 | [Simulação 009](#simulação-009-self-heal-e-falta-de-memória) | Self-heal em ~1 s; OOM que o Kubernetes registra como `Error` | [009](incidentes/009-simulacao-self-heal-e-falta-de-memoria.md) |
 | [Incidente 010](#incidente-010-canal-de-e-mail-quebrado) | O canal de e-mail estava quebrado; o teste de ponta a ponta revelou | [010](incidentes/010-canal-de-email-dos-alertas-quebrado.md) |
+| [Incidente 011](#incidente-011-logs-perdidos-pelo-limite-de-inotify) | Logs perdidos no Loki; antes e depois da correção | [011](incidentes/011-logs-perdidos-limite-de-inotify.md) |
 
 ## Alertas no Discord (FIRING e RESOLVED)
 
@@ -81,6 +84,30 @@ setas são comentários meus):
     alertname: EncurtadorPodTravado, time: 14m,   ← 008: segundo Job
     alertname: EncurtadorPodTravado, time: 6m,    ← 009: container reiniciando em CrashLoop
 ```
+
+## Plataforma no ar (30/11)
+
+Subida depois das melhorias das simulações (PRs #30 a #32).
+
+Argo CD com os 12 apps saudáveis, incluindo o novo `argocd-monitoramento`:
+
+![Argo CD: apps Healthy e Synced, incluindo argocd-monitoramento; filtro mostra 12 Healthy e 0 Degraded](evidencias/argocd-12-apps.png)
+
+Prometheus coletando as métricas do Argo CD (alvo `UP`):
+
+![Prometheus Target health: serviceMonitor/argocd/argocd-application-controller, 1/1 up](evidencias/prometheus-alvo-argocd-up.png)
+
+As 7 regras carregadas: 2 do Argo CD e 5 do encurtador, todas inativas (nada quebrado):
+
+![Prometheus Alerts: grupo argocd com ArgoCDSyncTravado e ArgoCDAppDegradado; grupo encurtador com 5 regras](evidencias/prometheus-regras.png)
+
+Painel RED do encurtador (taxa, erros, duração):
+
+![Grafana: painel RED do encurtador com 0% de erros 5xx, p95 de 4,75 ms e 1 pod pronto](evidencias/grafana-painel-red.png)
+
+Numa subida normal, o sync mais longo ficou aberto ~3 min (o `observabilidade`,
+com 1 retry enquanto os CRDs eram instalados). O `ArgoCDSyncTravado` chegou a
+`pending` e voltou sozinho, sem disparar: o `for: 15m` tem folga.
 
 ## Prevenção antes do merge
 
@@ -214,3 +241,47 @@ A senha entregue ao Alertmanager era idêntica à do arquivo local (comparadas p
 hash, sem exibir o valor): a credencial é que tinha sido revogada pelo Google.
 A correção ([PR #28](https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade/pull/28))
 e a entrega no Discord estão na [primeira seção](#alertas-no-discord-firing-e-resolved).
+
+## Incidente 011: logs perdidos pelo limite de inotify
+
+O painel de logs do Grafana, antes da correção: a linha do erro aparece entre os
+logs do encurtador, a cada minuto.
+
+![Grafana: painel de logs do encurtador com linhas failed to create fsnotify watcher: too many open files](evidencias/grafana-logs-erro-fsnotify.png)
+
+Medições no Loki (horários em UTC). Antes da correção:
+
+```text
+linhas fsnotify nos últimos 10m: 45
+linhas fsnotify nos últimos 30m: 118
+por namespace (30m):
+  encurtador 65
+  observabilidade 53
+21:09:54Z
+```
+
+Correção aplicada pelo playbook, sem reiniciar o k3s:
+
+```text
+TASK [Aumentar os limites do inotify (logs de muitos pods)] ********************
+changed: [gitops-k3s-node] => (item={'nome': 'fs.inotify.max_user_instances', 'valor': '512'})
+changed: [gitops-k3s-node] => (item={'nome': 'fs.inotify.max_user_watches', 'valor': '524288'})
+fs.inotify.max_user_instances = 512
+fs.inotify.max_user_watches = 524288
+ActiveEnterTimestamp=Mon 2026-11-30 18:03:26 UTC
+```
+
+Depois (a última linha do erro é de um minuto antes da correção):
+
+```text
+21:21:53Z
+linhas fsnotify nos últimos 10m: 0
+última linha fsnotify: 21:10:17Z
+```
+
+Coleta completa: 20 requisições de teste ao site, todas no Loki.
+
+```text
+20 requisições enviadas
+no Loki: 20 de 20 (após ~5s)
+```

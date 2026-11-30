@@ -11,6 +11,22 @@
         path: /usr/local/bin/k3s
       register: k3s_binario
 
+    # Limites do inotify (o "observador de arquivos" do Linux). O kubelet abre um
+    # para cada log que acompanha, e o Alloy acompanha os logs de todos os pods.
+    # Com o padrão do Ubuntu (128 instâncias) e ~33 pods, o limite estourava e o
+    # kubelet devolvia "failed to create fsnotify watcher: too many open files" no
+    # lugar dos logs, que se perdiam no Loki (incidente 011). Aplica na hora, sem
+    # reiniciar, e fica gravado em /etc/sysctl.d/ para os próximos boots.
+    - name: Aumentar os limites do inotify (logs de muitos pods)
+      ansible.posix.sysctl:
+        name: "{{ item.nome }}"
+        value: "{{ item.valor }}"
+        sysctl_file: /etc/sysctl.d/90-k3s-inotify.conf
+        reload: true
+      loop:
+        - { nome: fs.inotify.max_user_instances, valor: "512" }
+        - { nome: fs.inotify.max_user_watches, valor: "524288" }
+
     - name: Criar diretório de configuração do k3s
       ansible.builtin.file:
         path: /etc/rancher/k3s
