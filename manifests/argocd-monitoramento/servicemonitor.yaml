@@ -1,0 +1,21 @@
+# "Prometheus, colete as métricas do application-controller do Argo CD."
+# O Service (argocd-application-controller-metrics, porta 8082) é criado pelo
+# chart do Argo CD com controller.metrics.enabled (infra/ansible/files/argocd-helmchart.yaml).
+# SkipDryRunOnMissingResource: o CRD de ServiceMonitor vem do kube-prometheus-stack;
+# se ainda não existir, o Argo CD tenta de novo depois (retry na Application).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-application-controller
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-metrics
+      app.kubernetes.io/component: application-controller
+  endpoints:
+    - port: http-metrics
+      path: /metrics
+      interval: 30s

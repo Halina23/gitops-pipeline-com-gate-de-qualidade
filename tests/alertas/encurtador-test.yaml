@@ -5,7 +5,7 @@
 # que o Prometheus registra quando a série some (pod apagado ou container
 # rodando por um instante); "_" é ausência de amostra.
 rule_files:
-  - regras.yaml
+  - regras-encurtador.yaml
 
 evaluation_interval: 30s
 

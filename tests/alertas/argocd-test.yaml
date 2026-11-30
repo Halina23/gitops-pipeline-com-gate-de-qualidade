@@ -1,0 +1,77 @@
+# Testes de unidade das regras de alerta do Argo CD (promtool test rules).
+# Rodar: make test-alertas.
+#
+# argocd_app_info é exportado pelo application-controller com valor 1 e o
+# estado do app nos labels; quando o estado muda, a série antiga some (stale)
+# e aparece outra com os labels novos.
+rule_files:
+  - regras-argocd.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # Simulação 008: hook travado e retries; a operação fica ~40 min em andamento.
+  # Depois do revert, a tela mostra Synced, mas a operação continua (operation="sync").
+  - interval: 30s
+    input_series:
+      - series: 'argocd_app_info{name="encurtador", namespace="argocd", sync_status="OutOfSync", health_status="Healthy", operation="sync", phase="Running"}'
+        values: '1x60 stale'
+      - series: 'argocd_app_info{name="encurtador", namespace="argocd", sync_status="Synced", health_status="Healthy", operation="sync", phase="Running"}'
+        values: '_x60 1x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ArgoCDSyncTravado
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ArgoCDSyncTravado
+        exp_alerts: &sync_travado
+          - exp_labels:
+              alertname: ArgoCDSyncTravado
+              name: encurtador
+              severity: warning
+              servico: plataforma
+            exp_annotations:
+              summary: "Sync do Argo CD travado no app encurtador"
+              description: "O app encurtador está com uma operação de sync em andamento há mais de 15 minutos (hook travado ou retries). Mesmo que a tela mostre Synced, confira a operação no Argo CD; pode ser preciso encerrá-la (terminate-op)."
+      # A armadilha do revert: Synced na tela, operação ainda em andamento.
+      - eval_time: 35m
+        alertname: ArgoCDSyncTravado
+        exp_alerts: *sync_travado
+
+  # Sync normal: 2 min em andamento e termina (operation vazio). Não pode avisar.
+  - interval: 30s
+    input_series:
+      - series: 'argocd_app_info{name="cert-manager", namespace="argocd", sync_status="OutOfSync", health_status="Progressing", operation="sync", phase="Running"}'
+        values: '1x4 stale'
+      - series: 'argocd_app_info{name="cert-manager", namespace="argocd", sync_status="Synced", health_status="Healthy", operation="", phase="Succeeded"}'
+        values: '_x4 1x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ArgoCDSyncTravado
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ArgoCDAppDegradado
+        exp_alerts: []
+
+  # Simulação 009: o rollout passa do prazo e o app fica Degraded.
+  - interval: 30s
+    input_series:
+      - series: 'argocd_app_info{name="encurtador", namespace="argocd", sync_status="Synced", health_status="Progressing", operation="sync", phase="Running"}'
+        values: '1x20 stale'
+      - series: 'argocd_app_info{name="encurtador", namespace="argocd", sync_status="Synced", health_status="Degraded", operation="sync", phase="Running"}'
+        values: '_x20 1x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ArgoCDAppDegradado
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ArgoCDAppDegradado
+        exp_alerts:
+          - exp_labels:
+              alertname: ArgoCDAppDegradado
+              name: encurtador
+              severity: warning
+              servico: plataforma
+            exp_annotations:
+              summary: "App encurtador degradado no Argo CD"
+              description: "O app encurtador está com saúde Degraded há mais de 5 minutos: algum recurso falhou (ex.: rollout que passou do prazo). Confira o último deploy e o Argo CD."

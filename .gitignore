@@ -15,4 +15,4 @@
 infra/ansible/inventory/aws/hosts.ini
 
 # Arquivo temporário gerado pelo make test-alertas
-tests/alertas/regras.yaml
+tests/alertas/regras-*.yaml

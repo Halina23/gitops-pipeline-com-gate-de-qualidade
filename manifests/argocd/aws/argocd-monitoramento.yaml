@@ -1,0 +1,27 @@
+# Monitoramento do próprio Argo CD: ServiceMonitor das métricas do controller e
+# regras de alerta (manifestos em manifests/argocd-monitoramento).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-monitoramento
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Halina23/gitops-pipeline-com-gate-de-qualidade.git
+    targetRevision: master
+    path: manifests/argocd-monitoramento
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # Tenta de novo se os CRDs do kube-prometheus-stack ainda não existirem.
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
