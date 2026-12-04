@@ -241,10 +241,11 @@ O projeto começou como um pipeline on-premises numa VM do VirtualBox, com um
 do deploy. Esse ambiente e seus problemas conhecidos estão registrados em
 [`docs/ambiente-virtualbox.md`](docs/ambiente-virtualbox.md).
 
-- **O CI deste repositório** (Conftest + auditoria de IA) roda num runner
-  self-hosted dentro daquela VM. Com ela desligada, os jobs ficam na fila; por isso
-  as validações da plataforma AWS são feitas localmente (Conftest, kubeconform,
-  `helm template`, `kubectl kustomize`) antes de cada merge.
+- **O CI deste repositório** roda no runner do GitHub: políticas do Conftest
+  (com os testes das próprias políticas), testes das regras de alerta (promtool) e
+  a checagem das imagens no registry. Só a auditoria de IA depende da VM (o serviço
+  `ai-gate` roda dentro do cluster dela, com um runner self-hosted): ela aparece
+  como *skipped* e só roda com a variável `AI_GATE_HABILITADO=true` no repositório.
 - **Single-node e efêmero por decisão:** sem alta disponibilidade e sem dados
   persistentes entre sessões. É um laboratório para demonstrar a operação de ponta
   a ponta com custo quase zero ([ADR 0001](docs/decisoes/0001-provisionamento-na-aws-como-ambiente-efemero.md)).
