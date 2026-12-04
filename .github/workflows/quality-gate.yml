@@ -1,26 +1,52 @@
 name: Quality Gate
 
+# Política dos manifestos e testes das regras de alerta rodam no runner do GitHub
+# (não dependem da VM do VirtualBox). A auditoria de IA depende do serviço ai-gate,
+# que roda dentro do cluster daquela VM: só roda quando ligada de propósito.
 on:
   push:
     branches: [master]
   pull_request:
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   policy:
     name: Conftest (politicas Kubernetes)
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: conftest verify (testes das politicas)
-        run: ~/.local/bin/conftest verify -p policy
+      # Testes das próprias políticas (conftest verify) + políticas nos manifestos,
+      # com o Conftest em Docker (versão fixa no Makefile).
+      - name: Politicas e testes das politicas
+        run: make test-politicas
 
-      - name: conftest test
-        run: ~/.local/bin/conftest test manifests/*/*.yaml -p policy
+  alertas:
+    name: Regras de alerta (promtool)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # O make extrai as regras dos PrometheusRule com PyYAML e roda o promtool em Docker.
+      - name: Instalar PyYAML
+        run: python3 -m pip install pyyaml==6.0.3
+
+      - name: Testes das regras (encurtador e Argo CD)
+        run: make test-alertas
+
+  # Depende do ai-gate no cluster da VM do VirtualBox (runner self-hosted).
+  # Sem a variável AI_GATE_HABILITADO=true (Settings > Secrets and variables >
+  # Actions > Variables), o job aparece como "skipped" em vez de ficar na fila.
   ai-audit:
     name: Auditoria de codigo (ai-gate)
+    if: vars.AI_GATE_HABILITADO == 'true'
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
